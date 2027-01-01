@@ -7,6 +7,10 @@ interface ConvertRequest {
   bitmap: ImageBitmap;
   maxColors: number;
   mode: 'spline' | 'polygon' | 'pixel';
+  clustering: 'color' | 'binary' | 'watershed';
+  speckle: number;
+  simplify: number;
+  watershedDetail: number;
 }
 interface CancelRequest { type: 'cancel'; id: string }
 type Request = ConvertRequest | CancelRequest;
@@ -23,7 +27,7 @@ self.onmessage = async (event: MessageEvent<Request>) => {
     return;
   }
 
-  const { id, bitmap, maxColors, mode } = message;
+  const { id, bitmap, maxColors, mode, clustering, speckle, simplify, watershedDetail } = message;
   activeJob = id;
   try {
     const pixelCount = bitmap.width * bitmap.height;
@@ -44,7 +48,7 @@ self.onmessage = async (event: MessageEvent<Request>) => {
 
     self.postMessage({ type: 'progress', id, stage: 'Vectorizing with VTracer WASM', progress: 45 });
     const rgba = new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength);
-    const svg = convert_rgba(rgba, image.width, image.height, mode, maxColors);
+    const svg = convert_rgba(rgba, image.width, image.height, mode, maxColors, clustering, speckle, simplify, watershedDetail, 60, 4, 10, 45, 1);
     if (activeJob !== id) return;
 
     self.postMessage({ type: 'progress', id, stage: 'Preparing vector preview', progress: 95 });
