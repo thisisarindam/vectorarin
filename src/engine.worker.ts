@@ -12,7 +12,7 @@ interface CancelRequest { type: 'cancel'; id: string }
 type Request = ConvertRequest | CancelRequest;
 
 let wasmReady: Promise<unknown> | null = null;
-let activeJob = '';
+let activeJob = '';\nconst MAX_IMAGE_PIXELS = 20_000_000;
 
 self.onmessage = async (event: MessageEvent<Request>) => {
   const message = event.data;
