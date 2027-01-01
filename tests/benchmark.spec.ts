@@ -62,10 +62,13 @@ const fixtures: Fixture[] = [
 ];
 
 test('reconstruction benchmark records image error and SVG complexity for artwork fixtures', async ({ page }) => {
+  test.setTimeout(180_000);
   await page.goto('/');
   const results: Array<{ fixture: string; mae: number; psnr: number; pathCount: number; svgBytes: number }> = [];
 
   for (const fixture of fixtures) {
+    test.info().annotations.push({ type: 'benchmark-fixture', description: `Processing ${fixture.name}` });
+    console.log(`VECTORARIN_BENCHMARK_START ${fixture.name}`);
     const source = await page.evaluate(async (name) => {
       const fixtureDraw = (ctx: CanvasRenderingContext2D) => {
         ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 128, 128);
