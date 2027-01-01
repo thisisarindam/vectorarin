@@ -223,38 +223,34 @@ test('thin-line configuration sweep records reconstruction trade-offs', async ({
     }, { svgText: svg, sourcePixels: source.pixels });
     expect(result.pathCount).toBeGreaterThan(0);
     console.log('VECTORARIN_THIN_SWEEP ' + JSON.stringify({ configuration: name, ...result }));
+    return svg;
   };
-  const rerender = async () => {
-    await expect(page.locator('.processing-banner')).toBeVisible();
-    await expect(page.locator('.processing-banner')).toBeHidden({ timeout: 30_000 });
+  const waitForNewSvg = async (previous: string) => {
+    await expect.poll(async () => vector.evaluate(async img => (await (await fetch((img as HTMLImageElement).src)).text())), { timeout: 30_000 }).not.toBe(previous);
   };
 
-  await measure('color-spline-speckle-4-default');
+  let previous = await measure('color-spline-speckle-4-default');
   await page.getByRole('button', { name: 'Regions' }).click();
   const range = page.locator('input[type="range"]').last();
-  await range.evaluate((element: HTMLInputElement) => {
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
-    setter.call(element, '0');
-    element.dispatchEvent(new Event('input', { bubbles: true }));
-    element.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-  await rerender();
-  await measure('color-spline-speckle-0');
+  await range.focus();
+  await range.press('Home');
+  await waitForNewSvg(previous);
+  previous = await measure('color-spline-speckle-0');
 
   await page.getByRole('button', { name: 'binary', exact: true }).click();
-  await rerender();
-  await measure('binary-spline-speckle-0');
+  await waitForNewSvg(previous);
+  previous = await measure('binary-spline-speckle-0');
 
   await page.getByRole('button', { name: 'watershed', exact: true }).click();
-  await rerender();
-  await measure('watershed-spline-detail-128-speckle-0');
+  await waitForNewSvg(previous);
+  previous = await measure('watershed-spline-detail-128-speckle-0');
 
   await page.getByRole('button', { name: 'Palette' }).click();
   await page.getByRole('button', { name: 'polygon', exact: true }).click();
-  await rerender();
-  await measure('color-polygon-speckle-0');
+  await waitForNewSvg(previous);
+  previous = await measure('color-polygon-speckle-0');
 
   await page.getByRole('button', { name: 'pixel', exact: true }).click();
-  await rerender();
+  await waitForNewSvg(previous);
   await measure('color-pixel-speckle-0');
 });
