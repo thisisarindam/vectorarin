@@ -151,7 +151,7 @@ async function benchmarkFixture(page: Page, name: FixtureName) {
         outputComponents: outputTopology.components,
         sourceHoles: sourceTopology.holes,
         outputHoles: outputTopology.holes,
-        pathCount: (svgText.match(/<path\\b/g) || []).length,
+        pathCount: (svgText.match(/<path\b/g) || []).length,
         svgBytes: new Blob([svgText]).size
       };
     } finally {
