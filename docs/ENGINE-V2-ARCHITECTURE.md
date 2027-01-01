@@ -2,7 +2,7 @@
 
 Status: implementation specification  
 Benchmark: reconstructive vectorization quality, not UI parity  
-Current engine: VTracer Rust/WASM baseline
+Current engine: VTracer Rust/WASM baseline, configured for mosaic compositing (`Hierarchical::Cutout`)
 
 ## 1. Product target and non-goals
 
@@ -111,6 +111,27 @@ Every boundary is stored once and referenced by both adjacent regions. Never ind
 - Generate optional gap-filler geometry as a separate render/export layer; never mutate canonical region geometry to hide renderer seams.
 - Compare rasterized SVG against source at native resolution and at 4x resolution. Track boundary distance, color error, topology errors and SVG complexity.
 - Keep visual gap filling disabled in canonical geometry and configurable at export.
+
+## 2.10 Upstream engine reuse decision (verified 2027-01-01)
+
+The current upstream VTracer framework already contains several of the advanced primitives initially listed as VECTORARIN-owned work:
+- modular frontends for color clustering, binary thresholding and hierarchical watershed;
+- a true mosaic compositor that extracts a boundary graph and fits each shared edge once for adjacent faces;
+- curve fitters for pixel, polygon and spline modes, plus a curve simplification pass;
+- fixed-palette and automatic color fitting, adjacent-region merging and SVG optimization;
+- a `Session` abstraction that caches expensive segmentation and re-renders downstream stages when only fitting/compositing/palette parameters change;
+- progress/cancellation primitives in the Rust pipeline.
+
+The repository currently depends on VTracer's upstream Git source and configures `Hierarchical::Cutout`. This already selects its shared-edge mosaic compositor; do not duplicate that boundary graph or claim it is still wholly unimplemented.
+
+**Engineering decision:** use and expose the upstream stages first, pin the dependency to a tested revision once the browser wrapper has been upgraded, and build VECTORARIN-specific functionality around them. New in-house geometry code is justified only where benchmarks reveal a measurable gap or where upstream extension traits do not provide the required behavior.
+
+Near-term integration work:
+1. Expose color-cluster vs watershed segmentation and its detail parameter.
+2. Expose speckle filtering, curve simplification tolerance and relevant spline parameters.
+3. Use `Session` or equivalent cached segmentation so curve/palette adjustments do not trigger full re-segmentation.
+4. Add transparent/alpha, watershed, thin-detail, shared-boundary and high-complexity fixtures.
+5. Measure reconstruction and topology quality against the existing WASM backend before adding a separate ML model.
 
 ## 3. Execution architecture
 
