@@ -81,8 +81,8 @@ test('transparent PNG remains a vector document with source dimensions', async (
   await expect.poll(async () => vector.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(48);
   const svg = await vector.evaluate(async img => (await (await fetch((img as HTMLImageElement).src)).text()));
   expect(svg).toContain('<svg');
-  expect(svg).not.toMatch(/<image\\b[^>]*data:image\\/png/i);
-  expect(svg).toMatch(/<path\\b/);
+  expect(svg).not.toMatch(/<image\b[^>]*data:image\/png/i);
+  expect(svg).toMatch(/<path\b/);
   expect(errors).toEqual([]);
 });
 
