@@ -1,8 +1,9 @@
 name: Browser WASM proof of concept
 
 on:
-  push:
-    branches: [main]
+  # Manual diagnostic only. The Pages workflow already compiles and tests
+  # this exact WASM package on every deployment, so an automatic push run
+  # would duplicate the same expensive work.
   workflow_dispatch:
 
 concurrency:
