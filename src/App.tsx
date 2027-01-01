@@ -44,6 +44,8 @@ export default function App() {
   const fileInput = useRef<HTMLInputElement>(null);
   const workerRef = useRef<Worker | null>(null);
   const jobRef = useRef('');
+  const sourceKeyRef = useRef('');
+  const workerSourceKeyRef = useRef('');
 
   const createWorker = useCallback(() => {
     const instance = new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module' });
@@ -80,22 +82,39 @@ export default function App() {
     return () => workerRef.current?.terminate();
   }, [createWorker]);
 
-  const runConversion = useCallback(async (imageFile: File, colors: number, currentMode: Mode, overrides: Partial<{ clustering: Clustering; speckle: number; simplify: number; watershedDetail: number }> = {}) => {
+  const runConversion = useCallback(async (imageFile: File, colors: number, currentMode: Mode, overrides: Partial<{ clustering: Clustering; speckle: number; simplify: number; watershedDetail: number }> = {}, requestedSourceKey = sourceKeyRef.current) => {
     const id = crypto.randomUUID();
     jobRef.current = id;
     setBusy(true);
     setError('');
     setProgress(4);
-    setStage('Decoding image');
+    setStage('Preparing image');
+    const config = {
+      id, maxColors: colors, mode: currentMode,
+      clustering: overrides.clustering ?? clustering,
+      speckle: overrides.speckle ?? speckle,
+      simplify: overrides.simplify ?? simplify,
+      watershedDetail: overrides.watershedDetail ?? watershedDetail
+    };
     try {
+      const activeWorker = workerRef.current ?? createWorker();
+      if (workerSourceKeyRef.current === requestedSourceKey && requestedSourceKey) {
+        activeWorker.postMessage({ type: 'render', ...config, sourceKey: requestedSourceKey });
+        return;
+      }
+      setStage('Decoding image');
       const bitmap = await createImageBitmap(imageFile);
+      if (jobRef.current !== id) {
+        bitmap.close();
+        return;
+      }
       const pixelCount = bitmap.width * bitmap.height;
       if (pixelCount > MAX_IMAGE_PIXELS) {
         bitmap.close();
         throw new Error(`This image is ${pixelCount.toLocaleString()} pixels. The current browser safety limit is ${MAX_IMAGE_PIXELS.toLocaleString()} pixels. Resize or crop it before conversion.`);
       }
-      const activeWorker = workerRef.current ?? createWorker();
-      activeWorker.postMessage({ type: 'convert', id, bitmap, maxColors: colors, mode: currentMode, clustering: overrides.clustering ?? clustering, speckle: overrides.speckle ?? speckle, simplify: overrides.simplify ?? simplify, watershedDetail: overrides.watershedDetail ?? watershedDetail, sourceKey: `${imageFile.name}:${imageFile.size}:${imageFile.lastModified}` }, [bitmap]);
+      activeWorker.postMessage({ type: 'load', ...config, bitmap, sourceKey: requestedSourceKey }, [bitmap]);
+      workerSourceKeyRef.current = requestedSourceKey;
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not decode this image.');
       setBusy(false);
@@ -113,6 +132,9 @@ export default function App() {
     }
     if (sourceUrl) URL.revokeObjectURL(sourceUrl);
     const url = URL.createObjectURL(next);
+    const sourceKey = crypto.randomUUID();
+    sourceKeyRef.current = sourceKey;
+    workerSourceKeyRef.current = '';
     setFile(next);
     setSourceUrl(url);
     setSvg('');
@@ -120,7 +142,7 @@ export default function App() {
     setZoom(100);
     setView('vector');
     setPanel('palette');
-    runConversion(next, maxColors, mode);
+    runConversion(next, maxColors, mode, {}, sourceKey);
   }, [sourceUrl, runConversion, maxColors, mode]);
 
   useEffect(() => () => {
@@ -179,6 +201,7 @@ export default function App() {
     // WASM conversion is synchronous; terminate the worker to interrupt it.
     workerRef.current?.terminate();
     workerRef.current = createWorker();
+    workerSourceKeyRef.current = '';
     jobRef.current = crypto.randomUUID();
     setBusy(false);
     setProgress(0);
