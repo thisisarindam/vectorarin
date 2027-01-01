@@ -14,7 +14,7 @@ type WorkerMessage =
   | { type: 'complete'; id: string; svg: string; width: number; height: number }
   | { type: 'error'; id: string; message: string };
 
-const PRESETS = [2, 4, 6, 8, 10, 12, 16, 20, 24, 32, 48, 64];
+const PRESETS = [2, 4, 6, 8, 10, 12, 16, 20, 24, 32, 48, 64];\nconst MAX_IMAGE_PIXELS = 20_000_000;
 
 export default function App() {
   const [file, setFile] = useState<File | null>(null);
