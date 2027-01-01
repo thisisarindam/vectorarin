@@ -216,7 +216,7 @@ test('thin-line configuration sweep records reconstruction trade-offs', async ({
         return {
           mae: absolute / samples,
           psnr: mse === 0 ? 99 : 10 * Math.log10(255 * 255 / mse),
-          pathCount: (svgText.match(/<path\\b/g) || []).length,
+          pathCount: (svgText.match(/<path\b/g) || []).length,
           svgBytes: new Blob([svgText]).size
         };
       } finally { URL.revokeObjectURL(url); }
