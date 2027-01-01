@@ -20,4 +20,8 @@ jobs:
         with:
           version: latest
       - name: Compile browser-targeted VTracer binding
-        run: wasm-pack build wasm/vtracer-browser --target web --out-dir ../../src/vtracer-wasm/pkg
+        # The wasm-opt bundled with wasm-pack currently rejects the module's
+        # multiple-table/reference-types output. Keep this step as a compile
+        # and wasm-bindgen packaging check; optimize with a compatible
+        # Binaryen release after browser runtime validation.
+        run: wasm-pack build wasm/vtracer-browser --target web --no-opt --out-dir ../../src/vtracer-wasm/pkg
