@@ -26,12 +26,13 @@ self.onmessage = async (event: MessageEvent<Request>) => {
   const { id, bitmap, maxColors, mode } = message;
   activeJob = id;
   try {
+    const pixelCount = bitmap.width * bitmap.height;
+    if (pixelCount > MAX_IMAGE_PIXELS) throw new Error(`Image exceeds the ${MAX_IMAGE_PIXELS.toLocaleString()}-pixel processing safety limit.`);
     self.postMessage({ type: 'progress', id, stage: 'Preparing pixels', progress: 10 });
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
     const context = canvas.getContext('2d', { willReadFrequently: true });
     if (!context) throw new Error('Could not initialize the image processing canvas.');
     context.drawImage(bitmap, 0, 0);
-    bitmap.close();
 
     const image = context.getImageData(0, 0, canvas.width, canvas.height);
     if (activeJob !== id) return;
@@ -53,6 +54,8 @@ self.onmessage = async (event: MessageEvent<Request>) => {
       type: 'error', id,
       message: error instanceof Error ? error.message : 'Vectorization failed.'
     });
+  } finally {
+    bitmap.close();
   }
 };
 
