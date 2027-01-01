@@ -80,7 +80,7 @@ export default function App() {
     return () => workerRef.current?.terminate();
   }, [createWorker]);
 
-  const runConversion = useCallback(async (imageFile: File, colors: number, currentMode: Mode) => {
+  const runConversion = useCallback(async (imageFile: File, colors: number, currentMode: Mode, overrides: Partial<{ clustering: Clustering; speckle: number; simplify: number; watershedDetail: number }> = {}) => {
     const id = crypto.randomUUID();
     jobRef.current = id;
     setBusy(true);
@@ -95,7 +95,7 @@ export default function App() {
         throw new Error(`This image is ${pixelCount.toLocaleString()} pixels. The current browser safety limit is ${MAX_IMAGE_PIXELS.toLocaleString()} pixels. Resize or crop it before conversion.`);
       }
       const activeWorker = workerRef.current ?? createWorker();
-      activeWorker.postMessage({ type: 'convert', id, bitmap, maxColors: colors, mode: currentMode, clustering, speckle, simplify, watershedDetail }, [bitmap]);
+      activeWorker.postMessage({ type: 'convert', id, bitmap, maxColors: colors, mode: currentMode, clustering: overrides.clustering ?? clustering, speckle: overrides.speckle ?? speckle, simplify: overrides.simplify ?? simplify, watershedDetail: overrides.watershedDetail ?? watershedDetail }, [bitmap]);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not decode this image.');
       setBusy(false);
@@ -295,11 +295,11 @@ export default function App() {
                     <div className="property-section"><div className="section-row"><label>Color palette</label><span>{maxColors} colors</span></div><p className="muted">Reduce the number of colors to simplify your vector artwork.</p><button className="primary-button full" onClick={beginPaletteEdit}>Edit palette</button></div>
                     <div className="property-section"><label>Curve fitting</label><div className="mode-options">{(['spline','polygon','pixel'] as Mode[]).map(m => <button key={m} className={mode === m ? 'chosen' : ''} onClick={() => { setMode(m); if (file) runConversion(file, maxColors, m); }}>{m}</button>)}</div></div>
                   </> : panel === 'regions' ? <>
-                    <div className="property-section"><label>Segmentation strategy</label><div className="mode-options">{(['color','watershed','binary'] as Clustering[]).map(c => <button key={c} className={clustering === c ? 'chosen' : ''} onClick={() => { setClustering(c); if (file) runConversion(file, maxColors, mode); }}>{c}</button>)}</div><p className="muted">Color clustering suits flat artwork; watershed can preserve finer region boundaries; binary is for high-contrast artwork.</p></div>
-                    {clustering === 'watershed' && <div className="property-section"><label>Watershed detail <strong>{watershedDetail}</strong></label><input type="range" min="16" max="256" step="8" value={watershedDetail} onChange={e => { const v = Number(e.target.value); setWatershedDetail(v); if (file) runConversion(file, maxColors, mode); }}/></div>}
-                    <div className="property-section"><label>Speckle filtering <strong>{speckle}</strong></label><input type="range" min="0" max="16" value={speckle} onChange={e => { const v = Number(e.target.value); setSpeckle(v); if (file) runConversion(file, maxColors, mode); }}/><p className="muted">Removes small isolated regions. Higher values remove more detail.</p></div>
+                    <div className="property-section"><label>Segmentation strategy</label><div className="mode-options">{(['color','watershed','binary'] as Clustering[]).map(c => <button key={c} className={clustering === c ? 'chosen' : ''} onClick={() => { setClustering(c); if (file) runConversion(file, maxColors, mode, { clustering: c }); }}>{c}</button>)}</div><p className="muted">Color clustering suits flat artwork; watershed can preserve finer region boundaries; binary is for high-contrast artwork.</p></div>
+                    {clustering === 'watershed' && <div className="property-section"><label>Watershed detail <strong>{watershedDetail}</strong></label><input type="range" min="16" max="256" step="8" value={watershedDetail} onChange={e => { const v = Number(e.target.value); setWatershedDetail(v); if (file) runConversion(file, maxColors, mode, { watershedDetail: v }); }}/></div>}
+                    <div className="property-section"><label>Speckle filtering <strong>{speckle}</strong></label><input type="range" min="0" max="16" value={speckle} onChange={e => { const v = Number(e.target.value); setSpeckle(v); if (file) runConversion(file, maxColors, mode, { speckle: v }); }}/><p className="muted">Removes small isolated regions. Higher values remove more detail.</p></div>
                   </> : panel === 'geometry' ? <>
-                    <div className="property-section"><label>Curve simplification <strong>{simplify.toFixed(1)} px</strong></label><input type="range" min="0" max="4" step="0.1" value={simplify} onChange={e => { const v = Number(e.target.value); setSimplify(v); if (file) runConversion(file, maxColors, mode); }}/><p className="muted">Simplifies fitted spline curves within the selected tolerance. Set to zero to disable.</p></div>
+                    <div className="property-section"><label>Curve simplification <strong>{simplify.toFixed(1)} px</strong></label><input type="range" min="0" max="4" step="0.1" value={simplify} onChange={e => { const v = Number(e.target.value); setSimplify(v); if (file) runConversion(file, maxColors, mode, { simplify: v }); }}/><p className="muted">Simplifies fitted spline curves within the selected tolerance. Set to zero to disable.</p></div>
                     <div className="property-section"><label>Output optimization</label><p className="muted">The engine currently uses its standard SVG optimization pass.</p></div>
                   </> : <div className="future-panel"><div className="future-icon"><Sparkles size={21}/></div><h4>{panel[0].toUpperCase() + panel.slice(1)} tools</h4><p>Interactive editing of individual boundaries and corners requires the next document-editing layer.</p><span>IN DEVELOPMENT</span></div>}
                   <div className="property-footer"><span>VECTORARIN ENGINE</span><span>v0.1.0</span></div>
