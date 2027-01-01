@@ -41,8 +41,7 @@ function render(config: RenderConfig) {
   self.postMessage({ type: 'complete', id, svg, width: cachedWidth, height: cachedHeight });
 }
 
-self.onmessage = async (event: MessageEvent<Request>) => {
-  const message = event.data;
+async function handleMessage(message: Request) {
   const { id } = message;
   activeJob = id;
   try {
@@ -84,6 +83,18 @@ self.onmessage = async (event: MessageEvent<Request>) => {
       message: error instanceof Error ? error.message : 'Vectorization failed.'
     });
   }
+}
+
+let messageQueue = Promise.resolve();
+self.onmessage = (event: MessageEvent<Request>) => {
+  const message = event.data;
+  messageQueue = messageQueue.then(() => handleMessage(message)).catch(error => {
+    self.postMessage({
+      type: 'error',
+      id: message.id,
+      message: error instanceof Error ? error.message : 'Vectorization failed.'
+    });
+  });
 };
 
 export {};
