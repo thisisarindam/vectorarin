@@ -90,17 +90,68 @@ async function benchmarkFixture(page: Page, name: FixtureName) {
       const output = ctx.getImageData(0, 0, 64, 64).data;
       let error = 0, squared = 0;
       for (let i = 0; i < output.length; i += 4) {
-        for (let c = 0; c < 3; c++) {
-          const delta = Math.abs(output[i + c] - sourcePixels[i + c]);
+        for (let channel = 0; channel < 3; channel++) {
+          const delta = Math.abs(output[i + channel] - sourcePixels[i + channel]);
           error += delta; squared += delta * delta;
         }
       }
       const samples = 64 * 64 * 3;
       const mse = squared / samples;
+      const makeMask = (pixels: ArrayLike<number>) => {
+        const mask = new Uint8Array(64 * 64);
+        for (let i = 0; i < mask.length; i++) {
+          const p = i * 4;
+          mask[i] = Math.min(pixels[p], pixels[p + 1], pixels[p + 2]) < 225 ? 1 : 0;
+        }
+        return mask;
+      };
+      const topology = (mask: Uint8Array) => {
+        const seen = new Uint8Array(mask.length);
+        const flood = (start: number, target: number) => {
+          const stack = [start]; seen[start] = 1; let touchesEdge = false;
+          while (stack.length) {
+            const at = stack.pop()!;
+            const x = at % 64, y = Math.floor(at / 64);
+            if (x === 0 || y === 0 || x === 63 || y === 63) touchesEdge = true;
+            const neighbours = [x > 0 ? at - 1 : -1, x < 63 ? at + 1 : -1, y > 0 ? at - 64 : -1, y < 63 ? at + 64 : -1];
+            for (const next of neighbours) {
+              if (next >= 0 && !seen[next] && mask[next] === target) { seen[next] = 1; stack.push(next); }
+            }
+          }
+          return touchesEdge;
+        };
+        let components = 0, holes = 0;
+        for (let i = 0; i < mask.length; i++) if (mask[i] === 1 && !seen[i]) { components++; flood(i, 1); }
+        seen.fill(0);
+        for (let i = 0; i < mask.length; i++) if (mask[i] === 0 && !seen[i] && !flood(i, 0)) holes++;
+        return { components, holes };
+      };
+      const sourceMask = makeMask(sourcePixels), outputMask = makeMask(output);
+      const edges = (mask: Uint8Array) => {
+        const result: number[] = [];
+        for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+          const i = y * 64 + x;
+          if ((x < 63 && mask[i] !== mask[i + 1]) || (y < 63 && mask[i] !== mask[i + 64])) result.push(i);
+        }
+        return result;
+      };
+      const sourceEdges = edges(sourceMask), outputEdges = edges(outputMask);
+      const near = (a: number, b: number) => Math.abs(a % 64 - b % 64) <= 1 && Math.abs(Math.floor(a / 64) - Math.floor(b / 64)) <= 1;
+      const matchedOutput = outputEdges.filter(a => sourceEdges.some(b => near(a, b))).length;
+      const matchedSource = sourceEdges.filter(a => outputEdges.some(b => near(a, b))).length;
+      const precision = outputEdges.length ? matchedOutput / outputEdges.length : 0;
+      const recall = sourceEdges.length ? matchedSource / sourceEdges.length : 0;
+      const boundaryF1 = precision + recall ? 2 * precision * recall / (precision + recall) : 1;
+      const sourceTopology = topology(sourceMask), outputTopology = topology(outputMask);
       return {
         mae: error / samples,
         psnr: mse === 0 ? 99 : 10 * Math.log10(255 * 255 / mse),
-        pathCount: (svgText.match(/<path\b/g) || []).length,
+        boundaryF1,
+        sourceComponents: sourceTopology.components,
+        outputComponents: outputTopology.components,
+        sourceHoles: sourceTopology.holes,
+        outputHoles: outputTopology.holes,
+        pathCount: (svgText.match(/<path\\b/g) || []).length,
         svgBytes: new Blob([svgText]).size
       };
     } finally {
