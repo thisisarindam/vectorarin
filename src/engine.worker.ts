@@ -51,7 +51,7 @@ self.onmessage = async (event: MessageEvent<Request>) => {
 
     self.postMessage({ type: 'progress', id, stage: 'Vectorizing with VTracer WASM', progress: 45 });
     const rgba = new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength);
-    if (!cachedSession || cachedSourceKey !== sourceKey || cachedSession.width !== image.width) {
+    if (!cachedSession || cachedSourceKey !== sourceKey) {
       cachedSession = new BrowserSession(rgba, image.width, image.height);
       cachedSourceKey = sourceKey;
     }
