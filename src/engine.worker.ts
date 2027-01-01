@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import initVTracer, { convert_rgba } from './vtracer-wasm/pkg/vectorarin_vtracer_wasm.js';
+import initVTracer, { BrowserSession } from './vtracer-wasm/pkg/vectorarin_vtracer_wasm.js';
 
 interface ConvertRequest {
   type: 'convert';
@@ -11,12 +11,15 @@ interface ConvertRequest {
   speckle: number;
   simplify: number;
   watershedDetail: number;
+  sourceKey: string;
 }
 interface CancelRequest { type: 'cancel'; id: string }
 type Request = ConvertRequest | CancelRequest;
 
 let wasmReady: Promise<unknown> | null = null;
 let activeJob = '';
+let cachedSourceKey = '';
+let cachedSession: BrowserSession | null = null;
 const MAX_IMAGE_PIXELS = 20_000_000;
 
 self.onmessage = async (event: MessageEvent<Request>) => {
@@ -27,7 +30,7 @@ self.onmessage = async (event: MessageEvent<Request>) => {
     return;
   }
 
-  const { id, bitmap, maxColors, mode, clustering, speckle, simplify, watershedDetail } = message;
+  const { id, bitmap, maxColors, mode, clustering, speckle, simplify, watershedDetail, sourceKey } = message;
   activeJob = id;
   try {
     const pixelCount = bitmap.width * bitmap.height;
@@ -48,7 +51,11 @@ self.onmessage = async (event: MessageEvent<Request>) => {
 
     self.postMessage({ type: 'progress', id, stage: 'Vectorizing with VTracer WASM', progress: 45 });
     const rgba = new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength);
-    const svg = convert_rgba(rgba, image.width, image.height, mode, maxColors, clustering, speckle, simplify, watershedDetail, 60, 4, 10, 45, 1);
+    if (!cachedSession || cachedSourceKey !== sourceKey || cachedSession.width !== image.width) {
+      cachedSession = new BrowserSession(rgba, image.width, image.height);
+      cachedSourceKey = sourceKey;
+    }
+    const svg = cachedSession.render_svg(mode, maxColors, clustering, speckle, simplify, watershedDetail, 60, 4, 10, 45, 1);
     if (activeJob !== id) return;
 
     self.postMessage({ type: 'progress', id, stage: 'Preparing vector preview', progress: 95 });
