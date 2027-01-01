@@ -125,12 +125,12 @@ test('reconstruction benchmark records image error and SVG complexity for artwor
         }
         const samples = 128 * 128 * 3;
         const mse = squared / samples;
-        return { mae: error / samples, psnr: mse === 0 ? 99 : 10 * Math.log10(255 * 255 / mse), pathCount: (svgText.match(/<path\\b/g) || []).length, svgBytes: new Blob([svgText]).size };
+        return { mae: error / samples, psnr: mse === 0 ? 99 : 10 * Math.log10(255 * 255 / mse), pathCount: (svgText.match(/<path\b/g) || []).length, svgBytes: new Blob([svgText]).size };
       } finally { URL.revokeObjectURL(url); }
     }, { svgText: svg, sourcePixels: source.sourcePixels });
     results.push({ fixture: fixture.name, ...metrics });
     expect(svg).toContain('<svg');
-    expect(svg).not.toMatch(/<image\\b/i);
+    expect(svg).not.toMatch(/<image\b/i);
   }
 
   console.log('VECTORARIN_BENCHMARK ' + JSON.stringify(results));
