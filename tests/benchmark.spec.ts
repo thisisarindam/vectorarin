@@ -100,7 +100,7 @@ async function benchmarkFixture(page: Page, name: FixtureName) {
       return {
         mae: error / samples,
         psnr: mse === 0 ? 99 : 10 * Math.log10(255 * 255 / mse),
-        pathCount: (svgText.match(/<path\\b/g) || []).length,
+        pathCount: (svgText.match(/<path\b/g) || []).length,
         svgBytes: new Blob([svgText]).size
       };
     } finally {
@@ -109,7 +109,7 @@ async function benchmarkFixture(page: Page, name: FixtureName) {
   }, { svgText: svg, sourcePixels: source.sourcePixels });
 
   expect(svg).toContain('<svg');
-  expect(svg).not.toMatch(/<image\\b/i);
+  expect(svg).not.toMatch(/<image\b/i);
   expect(metrics.pathCount).toBeGreaterThan(0);
   expect(metrics.svgBytes).toBeGreaterThan(0);
   console.log('VECTORARIN_BENCHMARK ' + JSON.stringify({ fixture: name, ...metrics }));
