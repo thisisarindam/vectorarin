@@ -23,6 +23,8 @@ export default function App() {
   const [sourceUrl, setSourceUrl] = useState('');
   const [svg, setSvg] = useState('');
   const [committedSvg, setCommittedSvg] = useState('');
+  const [history, setHistory] = useState<string[]>([]);
+  const [future, setFuture] = useState<string[]>([]);
   const [width, setWidth] = useState(0);
   const [height, setHeight] = useState(0);
   const [maxColors, setMaxColors] = useState(20);
@@ -57,6 +59,8 @@ export default function App() {
         setProgress(data.progress);
         setStage(data.stage);
       } else if (data.type === 'complete') {
+        setHistory(previous => previous[previous.length - 1] === data.svg ? previous : [...previous, data.svg].slice(-30));
+        setFuture([]);
         setSvg(data.svg);
         setCommittedSvg(data.svg);
         setWidth(data.width);
@@ -139,6 +143,8 @@ export default function App() {
     setSourceUrl(url);
     setSvg('');
     setCommittedSvg('');
+    setHistory([]);
+    setFuture([]);
     setZoom(100);
     setView('vector');
     setPanel('palette');
@@ -195,6 +201,27 @@ export default function App() {
     } finally {
       URL.revokeObjectURL(url);
     }
+  };
+
+  const undo = () => {
+    if (history.length < 2) return;
+    const current = history[history.length - 1];
+    const previous = history[history.length - 2];
+    setHistory(history.slice(0, -1));
+    setFuture(items => [...items, current]);
+    setSvg(previous);
+    setCommittedSvg(previous);
+    setError('');
+  };
+
+  const redo = () => {
+    if (!future.length) return;
+    const next = future[future.length - 1];
+    setFuture(future.slice(0, -1));
+    setHistory(items => [...items, next].slice(-30));
+    setSvg(next);
+    setCommittedSvg(next);
+    setError('');
   };
 
   const cancel = () => {
@@ -285,7 +312,7 @@ export default function App() {
                 </button>
               )}
               <div className="sidebar-bottom">
-                <div className="history-row"><button className="icon-button" title="Undo"><RotateCcw size={16}/></button><button className="icon-button" title="Redo"><RotateCcw size={16} className="flip"/></button></div>
+                <div className="history-row"><button className="icon-button" title="Undo" aria-label="Undo" disabled={history.length < 2 || busy} onClick={undo}><RotateCcw size={16}/></button><button className="icon-button" title="Redo" aria-label="Redo" disabled={!future.length || busy} onClick={redo}><RotateCcw size={16} className="flip"/></button></div>
                 <button className="secondary-button full" onClick={() => { setFile(null); setSvg(''); }}><Upload size={15}/> New image</button>
               </div>
             </aside>
