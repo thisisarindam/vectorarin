@@ -2,6 +2,12 @@
 
 Local-first raster-to-vector studio MVP built with React, TypeScript, Vite and the official VTracer WebAssembly package.
 
+## Live demo
+
+**Try VECTORARIN in your browser:** https://thisisarindam.github.io/vectorarin/
+
+No cloning or local setup is required to try the deployed MVP.
+
 ## Current MVP capabilities
 
 - Drag-and-drop and file-picker image input (PNG, JPEG, WebP, BMP, GIF where browser decoding supports it).
