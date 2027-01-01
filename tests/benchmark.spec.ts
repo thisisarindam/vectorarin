@@ -102,11 +102,13 @@ test('reconstruction benchmark records image error and SVG complexity for artwor
       return { bytes: Array.from(new Uint8Array(await blob.arrayBuffer())), sourcePixels };
     }, fixture.name);
 
+    const previousSrc = await page.locator('img.vector-image').getAttribute('src').catch(() => null);
     await page.locator('input[type="file"]').first().setInputFiles({
       name: `${fixture.name}.png`, mimeType: 'image/png', buffer: Buffer.from(source.bytes)
     });
     const vector = page.locator('img.vector-image');
     await expect(vector).toBeVisible();
+    await expect.poll(() => vector.getAttribute('src')).not.toBe(previousSrc);
     await expect.poll(() => vector.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(128);
     const svg = await vector.evaluate(async img => (await (await fetch((img as HTMLImageElement).src)).text()));
     const metrics = await page.evaluate(async ({ svgText, sourcePixels }) => {
