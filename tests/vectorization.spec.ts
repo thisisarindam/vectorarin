@@ -109,3 +109,35 @@ test('region and geometry refinement controls are available', async ({ page }) =
   await page.getByRole('button', { name: 'Geometry' }).click();
   await expect(page.getByText('Curve simplification')).toBeVisible();
 });
+
+
+test('conversion history restores previous and next SVG results', async ({ page }) => {
+  await page.goto('/');
+  const png = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 64; canvas.height = 64;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 64, 64);
+    ctx.fillStyle = '#123456'; ctx.beginPath(); ctx.arc(32, 32, 22, 0, Math.PI * 2); ctx.fill();
+    const blob = await new Promise<Blob>(resolve => canvas.toBlob(value => resolve(value!), 'image/png'));
+    return new Uint8Array(await blob.arrayBuffer());
+  });
+  await page.locator('input[type="file"]').first().setInputFiles({
+    name: 'history-fixture.png', mimeType: 'image/png', buffer: Buffer.from(png)
+  });
+  const vector = page.locator('img.vector-image');
+  await expect(vector).toBeVisible();
+  const readSvg = () => vector.evaluate(async img => (await (await fetch((img as HTMLImageElement).src)).text()));
+  await expect.poll(async () => (await readSvg()).length).toBeGreaterThan(0);
+  const original = await readSvg();
+
+  await page.getByRole('button', { name: 'polygon', exact: true }).click();
+  await expect.poll(async () => readSvg()).not.toBe(original);
+  const polygon = await readSvg();
+
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(async () => readSvg()).toBe(original);
+
+  await page.getByRole('button', { name: 'Redo' }).click();
+  await expect.poll(async () => readSvg()).toBe(polygon);
+});
