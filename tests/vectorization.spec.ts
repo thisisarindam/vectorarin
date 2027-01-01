@@ -45,6 +45,7 @@ test('browser WASM converts a generated PNG into a valid SVG', async ({ page }) 
   });
   expect(svgText).toContain('<svg');
   expect(svgText).toMatch(/<path\b/);
-  expect(svgText).toContain('viewBox');
+  expect(svgText).toMatch(/<svg[^>]*width="64"[^>]*height="64"/);
+  expect(svgText).toContain('xmlns="http://www.w3.org/2000/svg"');
   expect(pageErrors, pageErrors.join('\n')).toEqual([]);
 });
