@@ -40,10 +40,10 @@ export default function App() {
   const workerRef = useRef<Worker | null>(null);
   const jobRef = useRef('');
 
-  const worker = useMemo(() => new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module' }), []);
-  useEffect(() => {
-    workerRef.current = worker;
-    worker.onmessage = (event: MessageEvent<WorkerMessage>) => {
+  const createWorker = useCallback(() => {
+    const instance = new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module' });
+    workerRef.current = instance;
+    instance.onmessage = (event: MessageEvent<WorkerMessage>) => {
       const data = event.data;
       if (data.id !== jobRef.current) return;
       if (data.type === 'progress') {
@@ -63,8 +63,17 @@ export default function App() {
         setBusy(false);
       }
     };
-    return () => worker.terminate();
-  }, [worker]);
+    instance.onerror = () => {
+      setError('The vector engine worker stopped unexpectedly. Please try the conversion again.');
+      setBusy(false);
+    };
+    return instance;
+  }, []);
+
+  useEffect(() => {
+    createWorker();
+    return () => workerRef.current?.terminate();
+  }, [createWorker]);
 
   const runConversion = useCallback(async (imageFile: File, colors: number, currentMode: Mode) => {
     const id = crypto.randomUUID();
@@ -75,12 +84,18 @@ export default function App() {
     setStage('Decoding image');
     try {
       const bitmap = await createImageBitmap(imageFile);
-      worker.postMessage({ type: 'convert', id, bitmap, maxColors: colors, mode: currentMode }, [bitmap]);
+      const pixelCount = bitmap.width * bitmap.height;
+      if (pixelCount > MAX_IMAGE_PIXELS) {
+        bitmap.close();
+        throw new Error(`This image is ${pixelCount.toLocaleString()} pixels. The current browser safety limit is ${MAX_IMAGE_PIXELS.toLocaleString()} pixels. Resize or crop it before conversion.`);
+      }
+      const activeWorker = workerRef.current ?? createWorker();
+      activeWorker.postMessage({ type: 'convert', id, bitmap, maxColors: colors, mode: currentMode }, [bitmap]);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not decode this image.');
       setBusy(false);
     }
-  }, [worker]);
+  }, [createWorker]);
 
   const loadFile = useCallback((next: File) => {
     if (!next.type.startsWith('image/')) {
@@ -156,8 +171,12 @@ export default function App() {
   };
 
   const cancel = () => {
-    if (jobRef.current) worker.postMessage({ type: 'cancel', id: jobRef.current });
+    // WASM conversion is synchronous; terminate the worker to interrupt it.
+    workerRef.current?.terminate();
+    workerRef.current = createWorker();
+    jobRef.current = crypto.randomUUID();
     setBusy(false);
+    setProgress(0);
     setStage('Cancelled');
   };
 
