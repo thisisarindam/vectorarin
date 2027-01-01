@@ -1,0 +1,294 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Aperture, ArrowDownToLine, ArrowLeftRight, Check, ChevronDown, CircleHelp,
+  FileImage, FolderOpen, ImagePlus, Maximize2, Minus, Plus, RotateCcw,
+  Scan, Settings2, Sparkles, Upload, X, ZoomIn, ZoomOut
+} from 'lucide-react';
+
+type Mode = 'spline' | 'polygon' | 'pixel';
+type View = 'compare' | 'vector' | 'outlines';
+type Panel = 'background' | 'palette' | 'regions' | 'geometry' | 'corners';
+
+type WorkerMessage =
+  | { type: 'progress'; id: string; stage: string; progress: number }
+  | { type: 'complete'; id: string; svg: string; width: number; height: number }
+  | { type: 'error'; id: string; message: string };
+
+const PRESETS = [2, 4, 6, 8, 10, 12, 16, 20, 24, 32, 48, 64];
+
+export default function App() {
+  const [file, setFile] = useState<File | null>(null);
+  const [sourceUrl, setSourceUrl] = useState('');
+  const [svg, setSvg] = useState('');
+  const [committedSvg, setCommittedSvg] = useState('');
+  const [width, setWidth] = useState(0);
+  const [height, setHeight] = useState(0);
+  const [maxColors, setMaxColors] = useState(20);
+  const [draftColors, setDraftColors] = useState(20);
+  const [paletteEditing, setPaletteEditing] = useState(false);
+  const [mode, setMode] = useState<Mode>('spline');
+  const [view, setView] = useState<View>('vector');
+  const [panel, setPanel] = useState<Panel>('palette');
+  const [zoom, setZoom] = useState(100);
+  const [progress, setProgress] = useState(0);
+  const [stage, setStage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [dragging, setDragging] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const workerRef = useRef<Worker | null>(null);
+  const jobRef = useRef('');
+
+  const worker = useMemo(() => new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module' }), []);
+  useEffect(() => {
+    workerRef.current = worker;
+    worker.onmessage = (event: MessageEvent<WorkerMessage>) => {
+      const data = event.data;
+      if (data.id !== jobRef.current) return;
+      if (data.type === 'progress') {
+        setProgress(data.progress);
+        setStage(data.stage);
+      } else if (data.type === 'complete') {
+        setSvg(data.svg);
+        setCommittedSvg(data.svg);
+        setWidth(data.width);
+        setHeight(data.height);
+        setProgress(100);
+        setStage('Vectorization complete');
+        setBusy(false);
+        setPaletteEditing(false);
+      } else if (data.type === 'error') {
+        setError(data.message);
+        setBusy(false);
+      }
+    };
+    return () => worker.terminate();
+  }, [worker]);
+
+  const runConversion = useCallback(async (imageFile: File, colors: number, currentMode: Mode) => {
+    const id = crypto.randomUUID();
+    jobRef.current = id;
+    setBusy(true);
+    setError('');
+    setProgress(4);
+    setStage('Decoding image');
+    try {
+      const bitmap = await createImageBitmap(imageFile);
+      worker.postMessage({ type: 'convert', id, bitmap, maxColors: colors, mode: currentMode }, [bitmap]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not decode this image.');
+      setBusy(false);
+    }
+  }, [worker]);
+
+  const loadFile = useCallback((next: File) => {
+    if (!next.type.startsWith('image/')) {
+      setError('Please select a supported image file.');
+      return;
+    }
+    if (next.size > 30 * 1024 * 1024) {
+      setError('This MVP currently limits uploads to 30 MB.');
+      return;
+    }
+    if (sourceUrl) URL.revokeObjectURL(sourceUrl);
+    const url = URL.createObjectURL(next);
+    setFile(next);
+    setSourceUrl(url);
+    setSvg('');
+    setCommittedSvg('');
+    setZoom(100);
+    setView('vector');
+    setPanel('palette');
+    runConversion(next, maxColors, mode);
+  }, [sourceUrl, runConversion, maxColors, mode]);
+
+  useEffect(() => () => {
+    if (sourceUrl) URL.revokeObjectURL(sourceUrl);
+  }, [sourceUrl]);
+
+  const changeColors = (value: number) => {
+    setDraftColors(value);
+    if (file) runConversion(file, value, mode);
+  };
+
+  const beginPaletteEdit = () => {
+    setDraftColors(maxColors);
+    setPaletteEditing(true);
+  };
+
+  const applyPalette = () => {
+    setMaxColors(draftColors);
+    setCommittedSvg(svg);
+    setPaletteEditing(false);
+  };
+
+  const discardPalette = () => {
+    setSvg(committedSvg);
+    setDraftColors(maxColors);
+    setPaletteEditing(false);
+  };
+
+  const downloadSvg = () => {
+    if (!svg) return;
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    downloadBlob(blob, 'vectorarin-artwork.svg');
+  };
+
+  const downloadPng = async () => {
+    if (!svg) return;
+    const svgBlob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(svgBlob);
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas is unavailable.');
+      ctx.drawImage(image, 0, 0);
+      canvas.toBlob(blob => blob && downloadBlob(blob, 'vectorarin-artwork.png'), 'image/png');
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  };
+
+  const cancel = () => {
+    if (jobRef.current) worker.postMessage({ type: 'cancel', id: jobRef.current });
+    setBusy(false);
+    setStage('Cancelled');
+  };
+
+  const svgUrl = useMemo(() => svg ? URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })) : '', [svg]);
+  useEffect(() => () => { if (svgUrl) URL.revokeObjectURL(svgUrl); }, [svgUrl]);
+
+  const openPicker = () => fileInput.current?.click();
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <a className="brand" href="#" onClick={e => { e.preventDefault(); setFile(null); setSvg(''); }}>
+          <span className="brand-mark"><Aperture size={21}/></span>
+          <span>VECTOR<span className="brand-accent">ARIN</span><small>RASTER TO VECTOR STUDIO</small></span>
+        </a>
+        <div className="topbar-center"><span className="live-dot"/> LOCAL PROCESSING <span className="topbar-sep">/</span> VTRACER ENGINE</div>
+        <div className="topbar-actions">
+          {file && <span className="filename"><FileImage size={14}/>{file.name}</span>}
+          <button className="icon-button" title="Help"><CircleHelp size={17}/></button>
+          <button className="icon-button" title="Settings"><Settings2 size={17}/></button>
+        </div>
+      </header>
+
+      {!file ? (
+        <main className="landing">
+          <div className="hero-copy">
+            <div className="eyebrow"><Sparkles size={14}/> RASTER INTELLIGENCE, VECTOR PRECISION</div>
+            <h1>Pixels in.<br/><em>Possibilities out.</em></h1>
+            <p>Turn raster artwork into clean, scalable vector graphics. Your images stay on your device — conversion runs locally in your browser.</p>
+            <div className="hero-actions">
+              <button className="primary-button" onClick={openPicker}><Upload size={17}/> Upload an image</button>
+              <span>PNG · JPG · WEBP · BMP · GIF</span>
+            </div>
+            <div className="trust-note"><span className="live-dot"/> No upload to external servers</div>
+          </div>
+          <div className={`dropzone ${dragging ? 'dragging' : ''}`}
+            onDragOver={e => { e.preventDefault(); setDragging(true); }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={e => { e.preventDefault(); setDragging(false); const next = e.dataTransfer.files[0]; if (next) loadFile(next); }}
+            onClick={openPicker} role="button" tabIndex={0}
+            onKeyDown={e => e.key === 'Enter' && openPicker()}>
+            <div className="drop-icon"><ImagePlus size={34}/></div>
+            <h2>Drop your artwork here</h2>
+            <p>or <span>browse files</span> from your computer</p>
+            <div className="drop-footer"><FolderOpen size={15}/> Maximum file size 30 MB <span>•</span> Local processing</div>
+          </div>
+          <div className="landing-foot"><span>BUILT FOR DESIGNERS</span><span>PRIVATE BY DESIGN</span><span>POWERED BY OPEN SOURCE</span></div>
+          <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/bmp,image/gif" hidden onChange={e => { const next = e.target.files?.[0]; if (next) loadFile(next); }}/>
+        </main>
+      ) : (
+        <main className="editor">
+          <div className="editor-toolbar">
+            <div className="view-tabs">
+              {(['compare','vector','outlines'] as View[]).map(v => <button key={v} className={view === v ? 'active' : ''} onClick={() => setView(v)}>{v}</button>)}
+            </div>
+            <div className="view-controls">
+              <button className="icon-button" title="Zoom out" onClick={() => setZoom(z => Math.max(10, z - 10))}><ZoomOut size={16}/></button>
+              <span className="zoom-label">{zoom}%</span>
+              <button className="icon-button" title="Zoom in" onClick={() => setZoom(z => Math.min(400, z + 10))}><ZoomIn size={16}/></button>
+              <button className="icon-button" title="Reset zoom" onClick={() => setZoom(100)}><Maximize2 size={16}/></button>
+              <span className="toolbar-divider"/>
+              <button className="secondary-button" onClick={downloadPng}><FileImage size={15}/> PNG</button>
+              <button className="primary-button compact" onClick={downloadSvg}><ArrowDownToLine size={15}/> SVG</button>
+            </div>
+          </div>
+          <div className="editor-body">
+            <aside className="sidebar">
+              <div className="sidebar-heading">REFINE RESULT</div>
+              {([
+                ['background','Background',Scan],
+                ['palette','Palette',Sparkles],
+                ['regions','Regions',Aperture],
+                ['geometry','Geometry',Settings2],
+                ['corners','Corners',RotateCcw]
+              ] as const).map(([key,label,Icon]) =>
+                <button key={key} className={`panel-tab ${panel === key ? 'selected' : ''}`} onClick={() => setPanel(key)}>
+                  <Icon size={17}/><span>{label}</span>{key === panel && <span className="tab-indicator"/>}
+                </button>
+              )}
+              <div className="sidebar-bottom">
+                <div className="history-row"><button className="icon-button" title="Undo"><RotateCcw size={16}/></button><button className="icon-button" title="Redo"><RotateCcw size={16} className="flip"/></button></div>
+                <button className="secondary-button full" onClick={() => { setFile(null); setSvg(''); }}><Upload size={15}/> New image</button>
+              </div>
+            </aside>
+            <section className="workspace">
+              {busy && <div className="processing-banner"><div className="spinner"/><div><strong>{stage || 'Processing image'}</strong><span>{progress}%</span></div><button onClick={cancel}><X size={15}/></button><div className="progress-track"><i style={{ width: `${progress}%` }}/></div></div>}
+              {error && <div className="error-banner">{error}<button onClick={() => setError('')}><X size={14}/></button></div>}
+              <div className={`canvas-stage ${view === 'outlines' ? 'outline-stage' : ''}`}>
+                <div className="canvas-content" style={{ transform: `scale(${zoom / 100})` }}>
+                  {view === 'compare' ? <div className="compare-grid">
+                    <div><span className="canvas-label">ORIGINAL</span><img src={sourceUrl} alt="Original artwork"/></div>
+                    <div><span className="canvas-label">VECTOR</span>{svgUrl && <img src={svgUrl} alt="Vector result"/>}</div>
+                  </div> : view === 'vector' ? (svgUrl ? <img className="vector-image" src={svgUrl} alt="Vectorized artwork"/> : <div className="empty-canvas">Preparing vector preview…</div>) :
+                    (svgUrl ? <img className="vector-image outline-image" src={svgUrl} alt="Vector outlines"/> : <div className="empty-canvas">Preparing vector preview…</div>)}
+                </div>
+                <div className="canvas-meta">{width} × {height} px <span>·</span> {maxColors} colors <span>·</span> {mode}</div>
+              </div>
+            </section>
+            <aside className="properties">
+              {paletteEditing ? (
+                <>
+                  <div className="properties-title"><div><small>PALETTE</small><h3>Edit palette</h3></div><button className="icon-button" onClick={discardPalette}><X size={17}/></button></div>
+                  <div className="draft-actions"><button className="secondary-button" onClick={discardPalette}>Discard</button><button className="primary-button compact" onClick={applyPalette}><Check size={14}/> Apply</button></div>
+                  <div className="property-section"><label>Maximum colors <strong>{draftColors}</strong></label><input type="range" min="2" max="64" value={draftColors} onChange={e => changeColors(Number(e.target.value))}/></div>
+                  <div className="property-section"><label>Palette presets</label><div className="preset-grid">{PRESETS.map(n => <button key={n} className={draftColors === n ? 'chosen' : ''} onClick={() => changeColors(n)}>{n}</button>)}</div></div>
+                </>
+              ) : (
+                <>
+                  <div className="properties-title"><div><small>REFINEMENT</small><h3>{panel}</h3></div><button className="icon-button"><ChevronDown size={17}/></button></div>
+                  {panel === 'palette' ? <>
+                    <div className="property-section"><div className="section-row"><label>Color palette</label><span>{maxColors} colors</span></div><p className="muted">Reduce the number of colors to simplify your vector artwork.</p><button className="primary-button full" onClick={beginPaletteEdit}>Edit palette</button></div>
+                    <div className="property-section"><label>Conversion mode</label><div className="mode-options">{(['spline','polygon','pixel'] as Mode[]).map(m => <button key={m} className={mode === m ? 'chosen' : ''} onClick={() => { setMode(m); if (file) runConversion(file, maxColors, m); }}>{m}</button>)}</div></div>
+                  </> : <div className="future-panel"><div className="future-icon"><Sparkles size={21}/></div><h4>{panel[0].toUpperCase() + panel.slice(1)} tools</h4><p>This workspace is reserved for the next VECTORARIN engineering milestone. The core document and geometry APIs will be connected here.</p><span>PLANNED FOR UPCOMING RELEASE</span></div>}
+                  <div className="property-footer"><span>VECTORARIN ENGINE</span><span>v0.1.0</span></div>
+                </>
+              )}
+            </aside>
+          </div>
+          <input ref={fileInput} type="file" accept="image/*" hidden onChange={e => { const next = e.target.files?.[0]; if (next) loadFile(next); }}/>
+        </main>
+      )}
+      {busy && !file && <div className="modal-backdrop"><div className="upload-modal"><div className="spinner"/><h3>Processing artwork</h3><p>{stage}</p></div></div>}
+      <footer className="app-footer"><span>VECTORARIN © 2027</span><span>LOCAL-FIRST VECTOR GRAPHICS</span><span>RUST · WASM · REACT</span></footer>
+    </div>
+  );
+}
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
