@@ -8,4 +8,4 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 wasm-bindgen = "0.2"
-vtracer = { git = "https://github.com/visioncortex/vtracer.git", package = "vtracer" }
+vtracer = { git = "https://github.com/visioncortex/vtracer.git", rev = "0146b087b3a7685f8f75ac0493e3187b562692fd", package = "vtracer" }
