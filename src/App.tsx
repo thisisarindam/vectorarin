@@ -95,7 +95,7 @@ export default function App() {
         throw new Error(`This image is ${pixelCount.toLocaleString()} pixels. The current browser safety limit is ${MAX_IMAGE_PIXELS.toLocaleString()} pixels. Resize or crop it before conversion.`);
       }
       const activeWorker = workerRef.current ?? createWorker();
-      activeWorker.postMessage({ type: 'convert', id, bitmap, maxColors: colors, mode: currentMode, clustering: overrides.clustering ?? clustering, speckle: overrides.speckle ?? speckle, simplify: overrides.simplify ?? simplify, watershedDetail: overrides.watershedDetail ?? watershedDetail }, [bitmap]);
+      activeWorker.postMessage({ type: 'convert', id, bitmap, maxColors: colors, mode: currentMode, clustering: overrides.clustering ?? clustering, speckle: overrides.speckle ?? speckle, simplify: overrides.simplify ?? simplify, watershedDetail: overrides.watershedDetail ?? watershedDetail, sourceKey: `${imageFile.name}:${imageFile.size}:${imageFile.lastModified}` }, [bitmap]);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not decode this image.');
       setBusy(false);
