@@ -172,3 +172,89 @@ for (const fixture of fixtures) {
     await benchmarkFixture(page, fixture);
   });
 }
+
+
+test('thin-line configuration sweep records reconstruction trade-offs', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  const source = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 64; canvas.height = 64;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 64, 64);
+    ctx.strokeStyle = '#111827'; ctx.lineWidth = 1.5;
+    for (let i = 0; i < 5; i++) {
+      ctx.beginPath(); ctx.moveTo(7 + i * 12, 7); ctx.lineTo(7 + i * 12, 57); ctx.stroke();
+    }
+    ctx.strokeStyle = '#e63946'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(6, 32); ctx.bezierCurveTo(21, 14, 43, 50, 58, 32); ctx.stroke();
+    const pixels = Array.from(ctx.getImageData(0, 0, 64, 64).data);
+    const blob = await new Promise<Blob>(resolve => canvas.toBlob(value => resolve(value!), 'image/png'));
+    return { bytes: Array.from(new Uint8Array(await blob.arrayBuffer())), pixels };
+  });
+  await page.locator('input[type="file"]').first().setInputFiles({
+    name: 'thin-line-sweep.png', mimeType: 'image/png', buffer: Buffer.from(source.bytes)
+  });
+  const vector = page.locator('img.vector-image');
+  await expect(vector).toBeVisible();
+  await expect.poll(() => vector.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(64);
+
+  const measure = async (name: string) => {
+    const svg = await vector.evaluate(async img => (await (await fetch((img as HTMLImageElement).src)).text()));
+    const result = await page.evaluate(async ({ svgText, sourcePixels }) => {
+      const url = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml' }));
+      try {
+        const image = new Image(); image.src = url; await image.decode();
+        const canvas = document.createElement('canvas'); canvas.width = 64; canvas.height = 64;
+        const ctx = canvas.getContext('2d')!; ctx.drawImage(image, 0, 0);
+        const output = ctx.getImageData(0, 0, 64, 64).data;
+        let absolute = 0, squared = 0;
+        for (let i = 0; i < output.length; i += 4) for (let c = 0; c < 3; c++) {
+          const d = output[i + c] - sourcePixels[i + c]; absolute += Math.abs(d); squared += d * d;
+        }
+        const samples = 64 * 64 * 3, mse = squared / samples;
+        return {
+          mae: absolute / samples,
+          psnr: mse === 0 ? 99 : 10 * Math.log10(255 * 255 / mse),
+          pathCount: (svgText.match(/<path\\b/g) || []).length,
+          svgBytes: new Blob([svgText]).size
+        };
+      } finally { URL.revokeObjectURL(url); }
+    }, { svgText: svg, sourcePixels: source.pixels });
+    expect(result.pathCount).toBeGreaterThan(0);
+    console.log('VECTORARIN_THIN_SWEEP ' + JSON.stringify({ configuration: name, ...result }));
+  };
+  const rerender = async () => {
+    await expect(page.locator('.processing-banner')).toBeVisible();
+    await expect(page.locator('.processing-banner')).toBeHidden({ timeout: 30_000 });
+  };
+
+  await measure('color-spline-speckle-4-default');
+  await page.getByRole('button', { name: 'Regions' }).click();
+  const range = page.locator('input[type="range"]').last();
+  await range.evaluate((element: HTMLInputElement) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    setter.call(element, '0');
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await rerender();
+  await measure('color-spline-speckle-0');
+
+  await page.getByRole('button', { name: 'binary', exact: true }).click();
+  await rerender();
+  await measure('binary-spline-speckle-0');
+
+  await page.getByRole('button', { name: 'watershed', exact: true }).click();
+  await rerender();
+  await measure('watershed-spline-detail-128-speckle-0');
+
+  await page.getByRole('button', { name: 'Palette' }).click();
+  await page.getByRole('button', { name: 'polygon', exact: true }).click();
+  await rerender();
+  await measure('color-polygon-speckle-0');
+
+  await page.getByRole('button', { name: 'pixel', exact: true }).click();
+  await rerender();
+  await measure('color-pixel-speckle-0');
+});
